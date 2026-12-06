@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>识海星图</title><style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:#dce8f8;font:14px system-ui,"Microsoft YaHei",sans-serif}#scene{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}#hud{position:fixed;z-index:2;left:18px;top:16px;pointer-events:none;text-shadow:0 1px 8px #000}#hud h1{font-size:17px;margin:0 0 5px}#stage{font-size:12px;color:#99abc6}#progress{position:fixed;left:18px;bottom:18px;width:min(320px,45vw);z-index:4;accent-color:#8fcfff;opacity:.8}#help{position:fixed;bottom:14px;right:16px;color:#7889a2;font-size:12px;pointer-events:none}
+</style></head><body><canvas id="scene"></canvas><div id="hud"><h1>识海星图 <small style="font-size:11px;opacity:.55;font-weight:400">v1.0.0</small></h1><div id="stage">初始化场景…</div></div><input id="progress" type="range" min="0" max="1" step="0.001" value="0" aria-label="相机推进" title="相机推进（可拖动定位）"><div id="help">滚轮推进相机 · 拖动旋转视角 · 反向滚动可返回</div><script type="module" src="src/main.js?v=ptan49743"></script>
+<style>
+#seacard{position:fixed;right:18px;top:64px;width:340px;max-height:70vh;overflow:auto;
+  background:rgba(18,20,26,.92);border:1px solid rgba(255,255,255,.14);border-radius:12px;
+  color:#e8eaf0;font:13px/1.6 system-ui,"Microsoft YaHei",sans-serif;padding:14px 16px;
+  display:none;z-index:30;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+#seacard h3{margin:0 0 6px;font-size:14px;font-weight:600;color:#fff}
+#seacard .meta{color:#9aa3b2;font-size:12px;margin-bottom:8px}
+#seacard .body{white-space:pre-wrap;color:#dfe3ea}
+#seacard .edges{margin-top:10px;border-top:1px solid rgba(255,255,255,.1);padding-top:8px}
+#seacard .edge{color:#b9c2d0;font-size:12px;margin:4px 0}
+#seacard .act{background:#242833;color:#dfe3ea;border:1px solid rgba(255,255,255,.16);
+  border-radius:8px;padding:5px 10px;font-size:12px;cursor:pointer}
+#seacard .act:hover{background:#2f3542}
+#seacard .act:disabled{opacity:.45;cursor:default}
+#seacard .x{position:absolute;right:10px;top:8px;cursor:pointer;color:#8b93a3}
+</style>
+<div id="seacard"><span class="x" onclick="window.__seaCloseCard&&window.__seaCloseCard()">✕</span>
+  <h3 id="sc-title"></h3><div class="meta" id="sc-meta"></div>
+  <div class="body" id="sc-body"></div>
+  <div class="edges" id="sc-edges"></div>
+  <div class="acts" id="sc-acts" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+    <button class="act" id="sc-minus" title="今天可以减 1 分（每天一次）">−1</button>
+    <button class="act" id="sc-plus" title="今天可以加 1 分（每天一次）">+1</button>
+    <button class="act" id="sc-full" title="看这条记忆的全文">打开原文</button>
+  </div>
+  <pre id="sc-fulltext" style="display:none;white-space:pre-wrap;background:#12141a;border:1px solid rgba(255,255,255,.1);border-radius:8px;padding:8px;margin-top:8px;font-size:12px;max-height:220px;overflow:auto"></pre>
+  <div class="bumpmsg" id="sc-bumpmsg" style="font-size:12px;color:#8f98a8;margin-top:6px"></div>
+</div>
+<script type="module">
+const BY_ID = new Map();
+const NAME = new Map();
+fetch('./data/sea-stars.json?t=' + Date.now()).then(r => r.json()).then(d => {
+  for (const s of (d.stars || [])) { BY_ID.set(s.id, s); NAME.set(s.id, (s.text || '').slice(0, 24)); }
+  console.log('[sea] 卡片数据就绪', BY_ID.size);
+}).catch(e => console.warn('[sea] 卡片数据没读到', e));
+
+function fmt(v, d) { return v == null ? '—' : (typeof v === 'number' ? v.toFixed(d || 2) : v); }
+
+window.__seaOpenStar = function (id) {
+  const s = BY_ID.get(id);
+  const card = document.getElementById('seacard');
+  if (!s) { card.style.display = 'none'; return; }
+  document.getElementById('sc-title').textContent = s.orbit || '记忆';
+  const bandName = s.band === 'tail' ? '尾部（快忘了）' : (s.band === 'middle' ? '中段' : '');
+  document.getElementById('sc-meta').textContent =
+    '子类 ' + (s.sub || '未分类') + ' ｜ 显著度 ' + (s.salience || '?') +
+    (s.core ? ' ｜ 核心' : '') +
+    ' ｜ 综合分 ' + fmt(s.w, 0) +
+    ' ｜ 位置 ' + fmt(s.radius) + (bandName ? '（' + bandName + '）' : '') +
+    ' ｜ ' + (s.id || '');
+  document.getElementById('sc-body').textContent = s.text || '（这条没有正文）';
+  const es = s.edges || [];
+  document.getElementById('sc-edges').innerHTML = es.length
+    ? '<div style="color:#8f98a8;font-size:12px;margin-bottom:4px">相关的 ' + es.length + ' 条</div>' +
+      es.map(e => '<div class="edge" style="cursor:pointer" onclick="window.__seaOpenStar(\'' + e.to + '\')">· ' + (NAME.get(e.to) || e.to) +
+        (e.why ? ' <span style="color:#78808e">（' + e.why + '）</span>' : '') + '</div>').join('')
+    : '';
+  CURID = id;
+  const p = document.getElementById('sc-plus'), m = document.getElementById('sc-minus');
+  if (p) { p.disabled = false; p.onclick = () => bump(1); }
+  if (m) { m.disabled = false; m.onclick = () => bump(-1); }
+  const f = document.getElementById('sc-full'); if (f) f.onclick = openFull;
+  const ft = document.getElementById('sc-fulltext'); if (ft) { ft.style.display = 'none'; ft.textContent = ''; }
+  const bm = document.getElementById('sc-bumpmsg'); if (bm) bm.textContent = '';
+  card.style.display = 'block';
+};
+var ACT = 'http://127.0.0.1:8767';
+var CURID = null;
+
+async function bump(delta) {
+  if (!CURID) return;
+  const msg = document.getElementById('sc-bumpmsg');
+  try {
+    const r = await fetch(ACT + '/bump', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({id: CURID, delta}),
+    });
+    const j = await r.json();
+    if (j.ok) {
+      msg.textContent = (delta > 0 ? '已 +1' : '已 −1') + '（importance=' + j.importance + '，明天再来）';
+      document.getElementById('sc-plus').disabled = true;
+      document.getElementById('sc-minus').disabled = true;
+    } else {
+      msg.textContent = j.err || '没能改';
+    }
+  } catch (e) { msg.textContent = '服务没开（8767）'; }
+}
+
+async function openFull() {
+  if (!CURID) return;
+  const msg = document.getElementById('sc-bumpmsg');
+  try {
+    const r = await fetch(ACT + '/star?id=' + encodeURIComponent(CURID));
+    const j = await r.json();
+    if (j.ok) {
+      const box = document.getElementById('sc-fulltext');
+      box.style.display = 'block';
+      box.textContent = j.content || '（没有正文）';
+    } else msg.textContent = '取不到原文';
+  } catch (e) { msg.textContent = '服务没开（8767）'; }
+}
+
+window.__seaFocusTo = function (id) {
+  const s = BY_ID.get(id);
+  const rel = ((s && s.edges) || []).map(e => e.to).filter(Boolean);
+  if (window.__seaSetFocus) window.__seaSetFocus(id, [id, ...rel]);
+  if (window.__seaOpenStar) window.__seaOpenStar(id);
+};
+window.__seaCloseCard = function () {
+  const c = document.getElementById('seacard');
+  if (c) c.style.display = 'none';
+};
+</script>
+</body></html>
+

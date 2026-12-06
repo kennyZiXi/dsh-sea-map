@@ -1,0 +1,24 @@
+# 只提交代码与文档；数据与本地临时物一律不进仓库
+*.bak-*
+_versions/
+_checkpoint-*/
+_good-*/*
+_baseline-*/*
+_original-*/
+
+# 星图数据（含私人记忆正文）
+sea-map/data/
+data/
+
+# 本地临时
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+node_modules/
+__pycache__/
+
+# 任何可能带密钥/令牌的文件
+*.env
+*.token
+*token*.txt
